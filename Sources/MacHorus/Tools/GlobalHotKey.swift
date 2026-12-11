@@ -12,34 +12,21 @@ struct KeyCombo: Equatable, Sendable {
     let keyCode: UInt32
     let modifiers: UInt32
 
-    /// ⌃⌘V and ⌥⌘V: free in macOS and common apps (⌘⇧V pastes without
-    /// formatting in many apps, so it is not offered).
+    /// ⌃⌘V and ⌥⌘V are free in macOS and common apps. ⇧⌘V is offered too,
+    /// with a note: many apps paste without formatting with it, and a
+    /// global shortcut takes it from them while MacHorus runs.
     static let suggestions = [
         KeyCombo(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(controlKey | cmdKey)),
         KeyCombo(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(optionKey | cmdKey)),
+        shiftCommandV,
     ]
+
+    /// "Paste and Match Style" in many apps.
+    static let shiftCommandV = KeyCombo(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(shiftKey | cmdKey))
 
     init(keyCode: UInt32, modifiers: UInt32) {
         self.keyCode = keyCode
         self.modifiers = modifiers
-    }
-
-    /// From a key press while recording; nil without ⌘, ⌃ or ⌥ (a plain
-    /// letter as a global shortcut would swallow typing everywhere).
-    init?(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
-        var modifiers: UInt32 = 0
-        if flags.contains(.command) { modifiers |= UInt32(cmdKey) }
-        if flags.contains(.control) { modifiers |= UInt32(controlKey) }
-        if flags.contains(.option) { modifiers |= UInt32(optionKey) }
-        guard modifiers != 0 else { return nil }
-        if flags.contains(.shift) { modifiers |= UInt32(shiftKey) }
-        // Modifier keys alone are no shortcut.
-        let modifierKeys: Set<Int> = [
-            kVK_Command, kVK_RightCommand, kVK_Shift, kVK_RightShift, kVK_Option, kVK_RightOption, kVK_Control,
-            kVK_RightControl, kVK_CapsLock, kVK_Function,
-        ]
-        guard !modifierKeys.contains(Int(keyCode)) else { return nil }
-        self.init(keyCode: UInt32(keyCode), modifiers: modifiers)
     }
 
     init?(stored: String) {
@@ -164,9 +151,10 @@ final class GlobalHotKey {
     }
 }
 
-/// The clipboard's shortcut: ⌃⌘V unless the user recorded another one or
-/// removed it (only from the gear in the clipboard card). Registered only
-/// while the clipboard history is on.
+/// The clipboard's shortcut: ⌃⌘V unless the user picked ⌥⌘V, ⇧⌘V or none
+/// (only from the gear in the clipboard card; a combination recorded by an
+/// earlier version keeps working). Registered only while the clipboard
+/// history is on.
 @MainActor
 @Observable
 final class ClipboardShortcut {
@@ -176,12 +164,10 @@ final class ClipboardShortcut {
     enum Problem: Equatable {
         case taken
         case failed
-        case needsModifier
     }
 
     private(set) var combo: KeyCombo?
     private(set) var problem: Problem?
-    private(set) var isRecording = false
 
     @ObservationIgnored var action: @MainActor () -> Void = {}
     @ObservationIgnored private lazy var hotKey = GlobalHotKey { [weak self] in self?.action() }
@@ -199,48 +185,17 @@ final class ClipboardShortcut {
 
     func deactivate() {
         isActive = false
-        isRecording = false
-        PanelFocus.recorder = nil
         hotKey.unregister()
     }
 
     func set(_ combo: KeyCombo?) {
         self.combo = combo
         UserDefaults.standard.set(combo?.stored ?? Self.noneValue, forKey: Self.key)
-        stopRecording()
         register()
     }
 
-    /// The next key press with ⌘, ⌃ or ⌥ becomes the shortcut; Esc cancels.
-    /// The current shortcut is off meanwhile, so it can be pressed again.
-    func startRecording() {
-        hotKey.unregister()
-        problem = nil
-        isRecording = true
-        PanelFocus.recorder = { [weak self] code, flags in
-            guard let self else { return false }
-            if code == 53, flags.isEmpty {  // Esc
-                stopRecording()
-                register()
-                return true
-            }
-            guard let combo = KeyCombo(keyCode: code, flags: flags) else {
-                // A modifier alone is still being pressed; a plain key is refused.
-                if ![54, 55, 56, 57, 58, 59, 60, 61, 62, 63].contains(Int(code)) { problem = .needsModifier }
-                return true
-            }
-            set(combo)
-            return true
-        }
-    }
-
-    func stopRecording() {
-        isRecording = false
-        PanelFocus.recorder = nil
-    }
-
     private func register() {
-        guard isActive, !isRecording else { return }
+        guard isActive else { return }
         do {
             try hotKey.register(combo)
             problem = nil

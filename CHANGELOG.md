@@ -7,6 +7,7 @@ Mostly performance. New:
 - **How often the menu bar shows new values** (Settings → Features): 1, 2, 3, 5 or 10 s, default 3 s. Each step shows how much CPU MacHorus needs in the background with it: measured on this Mac, otherwise estimated from the measured step. 1 s is marked "not recommended". The menu bar keeps its step while the panel is open too; the panel itself stays at 2 s.
 - **"SELF" menu bar block** (MacHorus itself): MacHorus' own CPU, selectable like the other values.
 - **ⓘ icons** open their explanation on click.
+- **Clipboard shortcut can be ⇧⌘V:** a third choice next to ⌃⌘V and ⌥⌘V (gear in the clipboard card); a note says it then replaces "Paste and Match Style" in other apps. The card only shows the shortcut now; recording one by key press did not react and is gone, a shortcut recorded earlier keeps working.
 - **Temperatures every 6 s** instead of every 4 s (about 40 sensors per reading). Unchanged values and the uptime (only when its text changes) no longer trigger a redraw.
 
 Fixed:

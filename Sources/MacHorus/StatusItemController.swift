@@ -244,7 +244,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         guard popover.isShown, let window = popover.contentViewController?.view.window,
             key.windowNumber == window.windowNumber
         else { return false }
-        if let recorder = PanelFocus.recorder { return recorder(key.code, key.flags) }
         if key.code == 53, key.flags.isEmpty {  // Esc
             if let editor = window.firstResponder as? NSTextView, !editor.string.isEmpty { return false }
             closePanel()
@@ -518,6 +517,4 @@ enum PanelFocus {
     static var close: () -> Void = {}
     /// The interaction benchmark scrolls without wheel events.
     static var scrolled: (Int) -> Void = { _ in }
-    /// While a shortcut is being recorded, it gets every key press first.
-    static var recorder: ((UInt16, NSEvent.ModifierFlags) -> Bool)?
 }

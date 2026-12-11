@@ -184,13 +184,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let tools, defaults.bool(forKey: "debug.muteMicrophones") { tools.microphones.setMuted(true) }
         // `-debug.quickClipboard <file.png>` opens the shortcut's window at
-        // the pointer, saves it after 3 s and quits.
+        // the pointer after 1 s (`-debug.quickClipboardDelay <s>`), saves it
+        // 2 s later and quits; with `-debug.offscreenPanel YES` off screen.
         if let path = defaults.string(forKey: "debug.quickClipboard") {
+            let delay =
+                defaults.object(forKey: "debug.quickClipboardDelay") == nil
+                ? 1 : defaults.double(forKey: "debug.quickClipboardDelay")
+            let offscreen = defaults.bool(forKey: "debug.offscreenPanel")
             Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(delay))
                 self?.statusItemController?.toggleClipboard()
+                let quick = { NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }) }
+                if offscreen, let window = quick() {
+                    window.delegate = nil  // off screen it loses the key status: keep it open
+                    window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
+                }
                 try? await Task.sleep(for: .seconds(2))
-                if let window = NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }) {
+                if let window = quick() {
                     Self.render(window, to: URL(fileURLWithPath: path))
                 }
                 NSApp.terminate(nil)

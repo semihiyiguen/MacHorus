@@ -20,7 +20,7 @@ struct ClipboardCard: View {
     var close: () -> Void = { PanelFocus.close() }
     @State private var query = ""
     @State private var selection: UUID?
-    @State private var showsSettings = false
+    @State private var showsSettings = UserDefaults.standard.bool(forKey: "debug.clipboardSettings")
     @State private var recognized: Recognized?
     @FocusState private var searchFocused: Bool
     /// In the panel the search is a look-alike button until clicked: a real
@@ -123,7 +123,6 @@ struct ClipboardCard: View {
             }
             HeaderButton(symbol: showsSettings ? "gearshape.fill" : "gearshape", help: "clipboard.settings") {
                 showsSettings.toggle()
-                if !showsSettings { controller.shortcut.stopRecording() }
             }
         }
     }
@@ -219,7 +218,7 @@ private struct HeaderButton: View {
     }
 }
 
-/// The shortcut that opens the history: shown, recorded, suggested or removed.
+/// The shortcut that opens the history: shown, chosen or removed.
 private struct ClipboardShortcutSettings: View {
     let shortcut: ClipboardShortcut
 
@@ -228,26 +227,13 @@ private struct ClipboardShortcutSettings: View {
             HStack(spacing: 6) {
                 Text("clipboard.shortcut.title").font(.caption.weight(.semibold))
                 Spacer(minLength: 4)
-                Button {
-                    shortcut.isRecording ? shortcut.stopRecording() : shortcut.startRecording()
-                } label: {
-                    Text(
-                        verbatim: shortcut.isRecording
-                            ? String(localized: "clipboard.shortcut.recording")
-                            : shortcut.combo?.display ?? String(localized: "clipboard.shortcut.none")
-                    )
+                // Shown only: the chips below choose (recording a combination
+                // by key press never reached the panel, which is not key).
+                Text(verbatim: shortcut.combo?.display ?? String(localized: "clipboard.shortcut.none"))
                     .font(.caption.weight(.semibold).monospaced())
-                    .foregroundStyle(shortcut.isRecording ? Theme.goldText : .primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(
-                        Capsule().fill(shortcut.isRecording ? Theme.gold.opacity(0.18) : .primary.opacity(0.07))
-                    )
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(Text("clipboard.shortcut.record"))
-                .accessibilityLabel(Text("clipboard.shortcut.record"))
+                    .background(Capsule().fill(.primary.opacity(0.07)))
             }
             HStack(spacing: 6) {
                 ForEach(KeyCombo.suggestions, id: \.stored) { combo in
@@ -256,6 +242,12 @@ private struct ClipboardShortcutSettings: View {
                 Chip(text: String(localized: "clipboard.shortcut.remove"), selected: shortcut.combo == nil) {
                     shortcut.set(nil)
                 }
+            }
+            if shortcut.combo == KeyCombo.shiftCommandV, shortcut.problem == nil {
+                Label("clipboard.shortcut.pasteStyleNote", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let problem = shortcut.problem {
                 Label(problemText(problem), systemImage: "exclamationmark.triangle.fill")
@@ -276,7 +268,6 @@ private struct ClipboardShortcutSettings: View {
         switch problem {
         case .taken: "clipboard.shortcut.taken"
         case .failed: "clipboard.shortcut.failed"
-        case .needsModifier: "clipboard.shortcut.needsModifier"
         }
     }
 

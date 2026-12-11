@@ -906,12 +906,6 @@
 "clipboard.shortcut.title" = "Kürzel zum Öffnen";
 
 /* Clipboard card */
-"clipboard.shortcut.record" = "Klicken und neues Kürzel drücken";
-
-/* Clipboard card */
-"clipboard.shortcut.recording" = "Tasten drücken … (Esc: abbrechen)";
-
-/* Clipboard card */
 "clipboard.shortcut.none" = "Kein Kürzel";
 
 /* Clipboard card */
@@ -924,10 +918,9 @@
 "clipboard.shortcut.failed" = "Das Kürzel ließ sich nicht setzen. Bitte ein anderes wählen.";
 
 /* Clipboard card */
-"clipboard.shortcut.needsModifier" = "Zusammen mit ⌘, ⌃ oder ⌥ drücken.";
-
-/* Clipboard card */
 "clipboard.shortcut.hint" = "Öffnet die Liste von überall: tippen zum Suchen, ↑↓ zum Auswählen, ↩ legt den Eintrag in die Zwischenablage, dann ⌘V. Ohne Berechtigung.";
+
+"clipboard.shortcut.pasteStyleNote" = "Solange MacHorus läuft, öffnet ⇧⌘V die Liste statt „Einsetzen und Stil anpassen“ in anderen Apps.";
 
 /* Clipboard card */
 "clipboard.menu.pick" = "In die Zwischenablage";

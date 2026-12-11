@@ -46,6 +46,7 @@ The app accepts launch arguments for reproducible checks, for example:
 - `-debug.panelWindow overview|monitor|tools|settings` shows the panel in a normal window, `-debug.renderPanel <file.png>` renders it to a PNG and quits.
 - `-panelExpanded YES|NO`, `-debug.appearance dark|light`, `-debug.defaultLayouts YES` (default layouts without touching saved ones).
 - `-debug.demo YES` replaces app names, per-app network, audio device names and the computer name with neutral sample data (`Sources/MacHorus/Debug/DemoMode.swift`), for screenshots without personal data; all other values stay live.
+- `-debug.offscreenPanel YES` keeps the preview window (and the shortcut window of `-debug.quickClipboard <file.png>`, opened after `-debug.quickClipboardDelay <s>`) off screen; `-debug.clipboardSettings YES` opens the clipboard card's shortcut settings. `scripts/dev/readme-animations.py` builds the animated README pictures from such renders.
 - `MacHorus --print-diagnosis`, `--print-sensors`, `--print-updates`, `--print-ports`, `--benchmark-samplers [rounds] [name]`.
 
 `debug.*` values are only honoured as launch arguments; persisted ones are removed at launch.

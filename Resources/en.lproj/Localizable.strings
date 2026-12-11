@@ -906,12 +906,6 @@
 "clipboard.shortcut.title" = "Shortcut to open";
 
 /* Clipboard card */
-"clipboard.shortcut.record" = "Click and press a new shortcut";
-
-/* Clipboard card */
-"clipboard.shortcut.recording" = "Press keys … (Esc: cancel)";
-
-/* Clipboard card */
 "clipboard.shortcut.none" = "No shortcut";
 
 /* Clipboard card */
@@ -924,10 +918,9 @@
 "clipboard.shortcut.failed" = "The shortcut could not be set. Please choose another one.";
 
 /* Clipboard card */
-"clipboard.shortcut.needsModifier" = "Press together with ⌘, ⌃ or ⌥.";
-
-/* Clipboard card */
 "clipboard.shortcut.hint" = "Opens this list with its search field from anywhere: type to search, ↑↓ to choose, ↩ puts the entry on the clipboard, then ⌘V. Needs no permission.";
+
+"clipboard.shortcut.pasteStyleNote" = "While MacHorus runs, ⇧⌘V opens the history instead of “Paste and Match Style” in other apps.";
 
 /* Clipboard card */
 "clipboard.menu.pick" = "Put on Clipboard";

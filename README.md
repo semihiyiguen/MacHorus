@@ -16,9 +16,13 @@ No account. No telemetry. No admin rights. Nothing leaves your Mac.
 ![No telemetry](https://img.shields.io/badge/telemetry-none-2ea44f)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-2ea44f)
 
-[Download](#download) · [Screenshots](#screenshots) · [Features](#features) · [Privacy](#privacy-and-security) · [Docs](#documentation)
+[Download](#download) · [Menu bar](#lives-in-your-menu-bar) · [Clipboard](#clipboard-history-from-anywhere) · [Screenshots](#screenshots) · [Features](#features) · [Privacy](#privacy-and-security) · [Docs](#documentation)
 
-<img src="docs/images/overview-dark.png" width="720" alt="MacHorus overview in the expanded panel">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/overview-light.png">
+  <img src="docs/images/overview-dark.png" width="720" alt="MacHorus overview in the expanded panel">
+</picture>
 
 </div>
 
@@ -29,6 +33,34 @@ No account. No telemetry. No admin rights. Nothing leaves your Mac.
 - **Private by design.** No account, no analytics, no update check. The only network access is the network check, and only when you click it.
 - **Honest numbers.** Every value is verified against a macOS tool such as Activity Monitor, `top`, `nettop` or `pmset` ([how](docs/MEASUREMENTS.md)).
 - **Yours to arrange.** Every page is a board of widgets in five sizes, arranged like widgets on a phone, in a compact and an expanded panel.
+
+## Lives in your menu bar
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/menubar-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/menubar-light.svg">
+  <img src="docs/images/menubar-dark.svg" width="760" alt="The eye in the macOS menu bar with live CPU, RAM, temperature, network and MacHorus' own CPU; a click opens the panel">
+</picture>
+
+</div>
+
+Pick the values next to the eye (CPU, RAM, GPU, temperature, network, battery, MacHorus itself) and how often they refresh: 1, 2, 3, 5 or 10 s, with the CPU each step costs measured on your Mac. One click opens the panel.
+
+## Clipboard history from anywhere
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/shortcut-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/shortcut-light.svg">
+  <img src="docs/images/shortcut-dark.svg" width="760" alt="Keys control, command and V light up, then the clipboard history opens at the pointer">
+</picture>
+
+</div>
+
+The history stays in memory only and opens at the pointer while the app in front stays in front. Choose ⌃⌘V, ⌥⌘V or ⇧⌘V with the gear in the clipboard card; no permission needed.
 
 ## Download
 
@@ -45,28 +77,22 @@ Prefer to build it yourself? See [Install](#install).
 
 <table>
   <tr>
-    <td width="66%"><img src="docs/images/monitor.png" alt="Monitor page"></td>
-    <td width="34%"><img src="docs/images/compact.png" alt="Compact panel"></td>
+    <td width="64%" valign="top" align="center"><img src="docs/images/cards/monitor.png" alt="Monitor"><br><b>Monitor</b><br><sub>CPU with P/E cores, memory, GPU, temperatures, disk and network at a glance</sub></td>
+    <td width="36%" rowspan="3" valign="top" align="center"><img src="docs/images/cards/settings.png" alt="Settings"><br><b>Settings</b><br><sub>Every feature on or off; menu bar values and how often they refresh</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/processes.png" alt="Processes with sort switch"></td>
-    <td rowspan="2"><img src="docs/images/settings.png" alt="Settings"></td>
+    <td valign="top" align="center"><img src="docs/images/cards/processes.png" alt="Processes"><br><b>Processes</b><br><sub>Sort by CPU, memory or network; search, filters and safe quit</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/processes-network.png" alt="Network per app"></td>
+    <td valign="top" align="center"><img src="docs/images/cards/processes-network.png" alt="Network per app"><br><b>Network per app</b><br><sub>What each app sends and receives, live or since start</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/tools.png" width="66%" alt="Tools page"></td>
+    <td valign="top" align="center"><img src="docs/images/cards/tools.png" alt="Tools"><br><b>Tools</b><br><sub>Keep awake, network check, updates, displays, drives and printers</sub></td>
+    <td valign="top" align="center"><img src="docs/images/cards/compact.png" alt="Compact panel"><br><b>Compact panel</b><br><sub>The same widgets in a narrow panel</sub></td>
   </tr>
 </table>
 
 <sub>Screenshots use the built-in demo mode (`-debug.demo YES`): app names, device names and network per app are sample data, everything else is measured live.</sub>
-
-<details>
-<summary>Light mode</summary>
-<br>
-<img src="docs/images/overview-light.png" width="720" alt="Overview in light mode">
-</details>
 
 ## Features
 
