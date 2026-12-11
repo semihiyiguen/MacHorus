@@ -76,8 +76,9 @@ final class AppTrafficModel {
             isAvailable = true
             return
         }
+        let known = vpn
         let (flows, tunnels, status) = await OffMain.run {
-            (AppTraffic.read(), AppTraffic.vpnInterfaces(), VPNStatus.read())
+            (AppTraffic.read(), AppTraffic.vpnInterfaces(), VPNStatus.read(reusing: known))
         }
         if status != vpn { vpn = status }
         guard let flows else {

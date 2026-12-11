@@ -54,6 +54,11 @@ final class AudioMixerController {
     /// only after the second one in a row (a device change usually explains
     /// the first: headset unplugged, output switched).
     @ObservationIgnored private var stallRebuilds: [String: Int] = [:]
+    /// When a standing tap last had the process list read: a silent app's
+    /// tap stands still too, and reading the list every 3 s blocked the
+    /// main thread ~50 ms each time (1.0.32).
+    @ObservationIgnored private var stallCheckedAt: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private let stallChecker = SerialRefresh()
     @ObservationIgnored private let buildQueue = DispatchQueue(label: "app.machorus.mixer.build", qos: .userInitiated)
 
     static func storedVolumes() -> [String: Float] {
@@ -269,6 +274,7 @@ final class AudioMixerController {
         engines.removeValue(forKey: id)?.stop()
         tokens[id] = (tokens[id] ?? 0) + 1
         lastCycles[id] = nil
+        stallCheckedAt[id] = nil
         updateWatchdog()
     }
 
@@ -277,6 +283,7 @@ final class AudioMixerController {
         // Apps whose tap failed on the old device get another chance.
         failed.subtract(apps.map(\.id).filter { volume(of: $0) < Self.unity })
         stallRebuilds = [:]
+        stallCheckedAt = [:]
         // reconcile rebuilds a volume tap whose device is no longer the default.
         for app in apps where desired(for: app.id) != .none { reconcile(app) }
     }
@@ -298,18 +305,35 @@ final class AudioMixerController {
 
     private func checkRendering() {
         // Reading render cycles is an atomic load; the process list (a
-        // CoreAudio round trip, ~1 % CPU every 3 s) only when a tap stood still.
+        // CoreAudio round trip) only when a tap stood still, off the main
+        // thread, and for a tap that stays still at most every 15 s.
         var stalled: [String] = []
+        let now = ContinuousClock.now
         for (id, engine) in engines where engine.outputDeviceUID != nil {
             let cycles = engine.renderCycles
-            if lastCycles[id] == cycles { stalled.append(id) } else if lastCycles[id] != nil { stallRebuilds[id] = nil }
+            if lastCycles[id] == cycles {
+                if stallCheckedAt[id].map({ $0.duration(to: now) >= .seconds(15) }) ?? true { stalled.append(id) }
+            } else if lastCycles[id] != nil {
+                stallRebuilds[id] = nil
+                stallCheckedAt[id] = nil
+            }
             lastCycles[id] = cycles
         }
         guard !stalled.isEmpty else { return }
-        let playing = Set(
-            AudioApps.group(AudioProcesses.list(), responsibility: responsibility).filter(\.usesOutput).map(\.id))
+        for id in stalled { stallCheckedAt[id] = now }
+        stallChecker.run { [weak self] in
+            let processes = await OffMain.run { AudioProcesses.list() }
+            guard let self, isEnabled else { return }
+            handleStalled(stalled, processes: processes)
+        }
+    }
+
+    private func handleStalled(_ stalled: [String], processes: [AudioProcess]) {
+        let playing = Set(AudioApps.group(processes, responsibility: responsibility).filter(\.usesOutput).map(\.id))
         for id in stalled {
-            guard playing.contains(id), let app = apps.first(where: { $0.id == id }) else { continue }
+            guard engines[id] != nil, playing.contains(id), let app = apps.first(where: { $0.id == id }) else {
+                continue
+            }
             let rebuilds = stallRebuilds[id, default: 0]
             if rebuilds < 2 {
                 // First try the current output device again.

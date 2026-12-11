@@ -9,7 +9,7 @@ struct NetworkCard: View {
     let network: NetworkSnapshot?
     let history: [Double]
     var peripherals: PeripheralsModel?
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     var body: some View {
         PanelCard(spacing: 12) {
@@ -44,8 +44,8 @@ struct NetworkCard: View {
             }
         }
         // Wi-Fi link quality every 5 s while this card shows (one CoreWLAN call).
-        .task(id: panelIsShown) {
-            while panelIsShown, let peripherals, !Task.isCancelled {
+        .task(id: panelOpenCount) {
+            while PanelVisibility.isShown, let peripherals, !Task.isCancelled {
                 peripherals.refreshWiFi()
                 try? await Task.sleep(for: .seconds(5))
             }

@@ -131,7 +131,7 @@ struct WidgetView: View {
     let size: WidgetSize
     let width: PanelWidth
     let model: PanelModel
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
     @Environment(\.panelCardFillsHeight) private var fillsHeight
 
     var body: some View {
@@ -139,8 +139,8 @@ struct WidgetView: View {
             // In the grid it fills its cell; opened, it is as high as its content.
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             // What some widgets read each time the panel opens (cheap, on demand).
-            .task(id: panelIsShown) {
-                guard panelIsShown else { return }
+            .task(id: panelOpenCount) {
+                guard PanelVisibility.isShown else { return }
                 switch kind {
                 case .mac:
                     if model.tools?.updates.isEnabled == true { model.tools?.updates.refresh() }
@@ -301,12 +301,17 @@ private struct Scrolling<Content: View>: View {
     /// The content's frame in the scroll view (its top moves up while
     /// scrolling) and the visible height. Measured with onGeometryChange,
     /// which works on macOS 14 (onScrollGeometryChange needs 15).
-    @State private var contentFrame = CGRect.zero
+    /// Only what the card needs, each read as its own value: SwiftUI calls
+    /// the action only when that value changes. Tracking the content's
+    /// frame itself changed on every scroll frame and redrew the whole card
+    /// (process list: 4 ms CPU per frame, 1.0.32).
+    @State private var contentHeight: CGFloat = 0
+    @State private var contentBottomIsBelow = false
     @State private var visibleHeight: CGFloat = 0
     @State private var cardHeight: CGFloat = 0
 
-    private var overflows: Bool { contentFrame.height > visibleHeight + 1 }
-    private var moreBelow: Bool { overflows && contentFrame.maxY > visibleHeight + 2 }
+    private var overflows: Bool { contentHeight > visibleHeight + 1 }
+    private var moreBelow: Bool { overflows && contentBottomIsBelow }
 
     var body: some View {
         PanelCard(spacing: 10) {
@@ -317,10 +322,16 @@ private struct Scrolling<Content: View>: View {
                     // scrollDisabled travels down the environment: lists
                     // inside (the clipboard's) keep scrolling.
                     .scrollDisabled(false)
-                    .onGeometryChange(for: CGRect.self) {
-                        $0.frame(in: .named(ScrollingSpace.name))
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
                     } action: {
-                        contentFrame = $0
+                        contentHeight = $0
+                    }
+                    .onGeometryChange(for: Bool.self) { [visibleHeight] proxy in
+                        // The content's bottom is still below the visible area.
+                        proxy.frame(in: .named(ScrollingSpace.name)).maxY > visibleHeight + 2
+                    } action: {
+                        contentBottomIsBelow = $0
                     }
             }
             .coordinateSpace(.named(ScrollingSpace.name))
@@ -347,14 +358,14 @@ private struct Scrolling<Content: View>: View {
             cardHeight = $0
             report()
         }
-        .onChange(of: contentFrame.height) { report() }
+        .onChange(of: contentHeight) { report() }
         .onChange(of: visibleHeight) { report() }
     }
 
     /// Content plus the card's own chrome (padding, header).
     private func report() {
-        guard let needs, visibleHeight > 0, contentFrame.height > 0 else { return }
-        needs(contentFrame.height + max(cardHeight - visibleHeight, 0))
+        guard let needs, visibleHeight > 0, contentHeight > 0 else { return }
+        needs(contentHeight + max(cardHeight - visibleHeight, 0))
     }
 }
 
@@ -765,6 +776,31 @@ private struct MetricSummaryBody: View {
             let facts = WidgetFacts(kind: kind, model: model)
             WidgetHeader(kind: kind, tint: facts.tint, symbol: facts.symbol)
             Spacer(minLength: 4)
+            if LiveValues.kinds.contains(kind) {
+                liveFacts(monitor)
+            } else {
+                staticFacts(monitor, facts: facts)
+            }
+        }
+    }
+
+    /// CPU, memory, GPU, temperature and network change every round: drawn
+    /// by live views, so the page is not recomputed for them. Only whether
+    /// a caption shows is SwiftUI's (it changes rarely).
+    @ViewBuilder private func liveFacts(_ monitor: SystemMonitorModel) -> some View {
+        let kind = kind
+        LiveText(
+            source: monitor, font: LiveFont.roundedValue(24), minimumScale: 0.6, text: { value(monitor) },
+            color: { LiveValues.valueColor(kind, monitor) })
+        if LiveValues.summaryHasCaption(kind, monitor) {
+            LiveText(
+                source: monitor, font: LiveFont.caption, minimumScale: 0.8, text: { caption(monitor) ?? "" },
+                color: { .secondaryLabelColor })
+        }
+    }
+
+    @ViewBuilder private func staticFacts(_ monitor: SystemMonitorModel, facts: WidgetFacts) -> some View {
+        Group {
             Text(verbatim: value(monitor))
                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .foregroundStyle(facts.valueColor)
@@ -779,7 +815,10 @@ private struct MetricSummaryBody: View {
     }
 
     @ViewBuilder private func accessory(_ monitor: SystemMonitorModel) -> some View {
-        if let history = history(monitor) {
+        if LiveValues.kinds.contains(kind) {
+            LiveSparkline(source: monitor) { history(monitor) ?? [] }
+                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: stacked ? 30 : 46)
+        } else if let history = history(monitor) {
             Sparkline(values: history, capacity: SystemMonitorModel.historyLength)
                 .frame(maxWidth: .infinity, minHeight: 24, maxHeight: stacked ? 30 : 46)
         } else if let (fraction, color) = bar(monitor) {
@@ -1040,6 +1079,25 @@ private struct WidgetTile: View {
                     .minimumScaleFactor(0.8)
             }
             Spacer(minLength: 2)
+            if LiveValues.kinds.contains(kind) {
+                // Live values; these kinds always have a caption.
+                let kind = kind
+                let model = model
+                LiveText(
+                    source: model.monitor, font: LiveFont.roundedValue(22), minimumScale: 0.55,
+                    text: { WidgetFacts(kind: kind, model: model).value },
+                    color: { LiveValues.valueColor(kind, model.monitor) })
+                LiveText(
+                    source: model.monitor, font: LiveFont.caption2, minimumScale: 0.75,
+                    text: { WidgetFacts(kind: kind, model: model).caption ?? "" }, color: { .secondaryLabelColor })
+            } else {
+                staticValue(facts)
+            }
+        }
+    }
+
+    @ViewBuilder private func staticValue(_ facts: WidgetFacts) -> some View {
+        Group {
             Text(verbatim: facts.value)
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(facts.valueColor)
@@ -1329,5 +1387,30 @@ private struct MiniRing: View {
                 .minimumScaleFactor(0.7)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Which widget values are drawn live, and the few facts SwiftUI still
+/// needs about them.
+@MainActor
+enum LiveValues {
+    static let kinds: Set<WidgetKind> = [.cpu, .memory, .gpu, .thermal, .network]
+
+    static func valueColor(_ kind: WidgetKind, _ monitor: SystemMonitorModel) -> NSColor {
+        if kind == .thermal, let thermal = monitor.thermal, thermal.pressure != .nominal {
+            return NSColor(Theme.attention)
+        }
+        return .labelColor
+    }
+
+    /// The 1×2 caption: memory, network and temperature always have one;
+    /// CPU and GPU only the reason while there is no value.
+    static func summaryHasCaption(_ kind: WidgetKind, _ monitor: SystemMonitorModel) -> Bool {
+        switch kind {
+        case .memory, .network, .thermal: return true
+        default:
+            guard let metric = WidgetReason.metric(kind) else { return false }
+            return monitor.blank.contains(metric) || monitor.suspicious.contains(metric)
+        }
     }
 }

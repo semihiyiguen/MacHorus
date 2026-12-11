@@ -1557,3 +1557,36 @@
 
 /* Settings, Alerts: notifications are switched off for MacHorus in macOS. */
 "alerts.permission.denied" = "In macOS ausgeschaltet: Systemeinstellungen → Mitteilungen → MacHorus";
+
+/* Settings, menu bar: title of the refresh interval choice. */
+"menubar.interval.title" = "Wie oft die Menüleiste neue Werte zeigt";
+
+/* Settings, menu bar: full explanation of the refresh interval (ⓘ). */
+"menubar.interval.info" = "Jede Erneuerung der Menüleiste kostet Rechenzeit, vor allem, weil macOS sie auf jedem Bildschirm neu zeichnet; mit mehreren Bildschirmen und auf älteren Macs mehr. MacHorus misst deshalb auf diesem Mac, wie viel CPU es bei geschlossenem Panel braucht, und schätzt daraus die anderen Stufen, bis sie selbst gelaufen sind. Kürzer: frischere Werte, aber mehr CPU und Akku. Länger: sparsamer, die Werte sind dafür bis zu so viele Sekunden alt. 1 s wird nicht empfohlen. Die Menüleiste hält die Stufe auch bei geöffnetem Panel ein; das Panel selbst zeigt alle 2 s neue Werte.";
+
+/* Settings, menu bar: effect of the chosen interval. 1: seconds, 2: CPU percent. */
+"menubar.interval.effect %@ %@" = "Neue Werte alle %1$@ s · MacHorus im Hintergrund %2$@ %% CPU";
+
+/* Settings, menu bar: appended to the effect of the default interval. */
+"menubar.interval.recommended" = "empfohlen";
+
+/* Settings, menu bar: shorter interval than the default. 1: factor, 2: default seconds. */
+"menubar.interval.more %@ %@" = "%1$@-mal so viel wie bei %2$@ s";
+
+/* Settings, menu bar: longer interval than the default. 1: percent saved, 2: default seconds. */
+"menubar.interval.less %@ %@" = "%1$@ %% weniger als bei %2$@ s";
+
+/* Settings, menu bar: warning for 1 s. */
+"menubar.interval.notRecommended" = "Nicht empfohlen: kostet dauerhaft CPU und Akku.";
+
+/* Settings, menu bar: the CPU value was measured on this Mac. */
+"menubar.interval.measured" = "(auf diesem Mac gemessen)";
+
+/* Settings, menu bar: the CPU value is estimated (this interval has not run yet). */
+"menubar.interval.estimated" = "(geschätzt)";
+
+/* Menu bar caption: MacHorus' own CPU use. */
+"menubar.caption.self" = "SELBST";
+
+/* Settings, menu bar value: MacHorus' own CPU use. */
+"menubar.item.self" = "MacHorus selbst";

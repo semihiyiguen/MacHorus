@@ -23,6 +23,11 @@ struct ClipboardCard: View {
     @State private var showsSettings = false
     @State private var recognized: Recognized?
     @FocusState private var searchFocused: Bool
+    /// In the panel the search is a look-alike button until clicked: a real
+    /// text field there became first responder whenever the panel opened,
+    /// which loaded the Writing Tools UI (~400 ms CPU on every first open)
+    /// and kept a blinking caret redrawing the panel (1.0.32).
+    @State private var searchActive = false
 
     /// Five text lines; an image line is taller.
     static let listHeight: CGFloat = 5 * 26
@@ -53,18 +58,31 @@ struct ClipboardCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                ClipboardSearchField(text: $query, focused: $searchFocused)
-                    .onKeyPress(.downArrow) {
-                        move(1, in: matches)
-                        return .handled
+                if !focusesSearchOnAppear, !searchActive, query.isEmpty {
+                    ClipboardSearchButton {
+                        PanelFocus.makeKey()
+                        searchActive = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(50))
+                            searchFocused = true
+                        }
                     }
-                    .onKeyPress(.upArrow) {
-                        move(-1, in: matches)
-                        return .handled
-                    }
-                    .onSubmit {
-                        if let entry = matches.first(where: { $0.id == selection }) ?? matches.first { pick(entry.id) }
-                    }
+                } else {
+                    ClipboardSearchField(text: $query, focused: $searchFocused)
+                        .onKeyPress(.downArrow) {
+                            move(1, in: matches)
+                            return .handled
+                        }
+                        .onKeyPress(.upArrow) {
+                            move(-1, in: matches)
+                            return .handled
+                        }
+                        .onSubmit {
+                            if let entry = matches.first(where: { $0.id == selection }) ?? matches.first {
+                                pick(entry.id)
+                            }
+                        }
+                }
                 if matches.isEmpty {
                     Text("clipboard.noMatch").font(.caption).foregroundStyle(.secondary)
                 } else {
@@ -499,6 +517,27 @@ enum ClipLabel {
 
 /// Typing filters at once, ↑↓ choose a line, ↩ takes it; clicking the
 /// field makes the panel key (a text field asks for that itself).
+/// Looks like the search field; becomes it on click.
+private struct ClipboardSearchButton: View {
+    let start: () -> Void
+
+    var body: some View {
+        Button(action: start) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.caption)
+                Text("clipboard.search").font(.caption)
+                Spacer()
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(.primary.opacity(0.06)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct ClipboardSearchField: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding

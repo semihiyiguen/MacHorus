@@ -85,6 +85,7 @@ final class InteractionBenchmark {
         }
         let sort = [
             Step(name: "sort → memory") { monitor.processSort = .memory },
+            Step(name: "sort → network") { monitor.processSort = .network },
             Step(name: "sort → cpu") { monitor.processSort = .cpu },
         ]
         let search = [
@@ -102,6 +103,12 @@ final class InteractionBenchmark {
         let reasons = [
             Step(name: "restart reasons open") { monitor.showsRestartReasons = true },
             Step(name: "restart reasons close") { monitor.showsRestartReasons = false },
+        ]
+        let inner = [
+            Step(name: "inner scroll down 360 pt") {
+                await self.scroll(by: 30, steps: Self.longScroll ? 600 : 12, inner: true)
+            },
+            Step(name: "inner scroll up 360 pt") { await self.scroll(by: -30, steps: 12, inner: true) },
         ]
         let scroll = [
             Step(name: "scroll down 360 pt") { await self.scroll(by: 30, steps: 12) },
@@ -124,6 +131,7 @@ final class InteractionBenchmark {
                 Scenario(name: "search" + suffix, tab: .monitor, expanded: expanded, steps: search),
                 Scenario(name: "reasons" + suffix, tab: .monitor, expanded: expanded, steps: reasons),
                 Scenario(name: "scrollMonitor" + suffix, tab: .monitor, expanded: expanded, steps: scroll),
+                Scenario(name: "scrollInner" + suffix, tab: .monitor, expanded: expanded, steps: inner),
                 Scenario(name: "scrollSettings" + suffix, tab: .settings, expanded: expanded, steps: scroll),
             ]
         }
@@ -183,18 +191,44 @@ final class InteractionBenchmark {
 
     /// Scrolls the panel's page like a short flick: `steps` moves of `by`
     /// points, one per display frame.
-    private func scroll(by delta: CGFloat, steps: Int) async {
-        guard let root = panelView(), let scrollView = Self.scrollView(in: root) else {
+    private func scroll(by delta: CGFloat, steps: Int, inner: Bool = false) async {
+        guard let root = panelView(),
+            let scrollView = inner ? Self.innerScrollView(in: root) : Self.scrollView(in: root)
+        else {
             print("bench: no scroll view found")
             return
         }
         let clip = scrollView.contentView
+        var direction: CGFloat = 1
         for _ in 0..<steps {
             let maxY = max(0, (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height)
-            let y = min(max(0, clip.bounds.origin.y + delta), maxY)
+            var y = clip.bounds.origin.y + delta * direction
+            // Long runs go back and forth instead of stopping at an end.
+            if y > maxY || y < 0 {
+                direction = -direction
+                y = min(max(0, y), maxY)
+            }
+            if let number = scrollView.window?.windowNumber { PanelFocus.scrolled(number) }
             clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
             scrollView.reflectScrolledClipView(clip)
             try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    /// `-debug.longScroll YES`: about 10 s of continuous scrolling per step.
+    static let longScroll = UserDefaults.standard.bool(forKey: "debug.longScroll")
+
+    /// The scroll view inside a card with the most to scroll (the processes).
+    private static func innerScrollView(in root: NSView) -> NSScrollView? {
+        var all: [NSScrollView] = []
+        func collect(_ view: NSView) {
+            if let scrollView = view as? NSScrollView { all.append(scrollView) }
+            view.subviews.forEach(collect)
+        }
+        collect(root)
+        return all.dropFirst().max {
+            ($0.documentView?.frame.height ?? 0) - $0.frame.height < ($1.documentView?.frame.height ?? 0)
+                - $1.frame.height
         }
     }
 

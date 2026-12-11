@@ -16,8 +16,6 @@ struct ProcessCard: View {
     var rows = ProcessSampler.limit
     /// A small widget shows the top rows only, without the search.
     var showsSearch = true
-    @Environment(\.panelIsShown) private var panelIsShown
-
     var body: some View {
         PanelCard(spacing: 10) {
             // A text field in the panel cost 5.7 ms per refresh (an AppKit view
@@ -79,16 +77,7 @@ struct ProcessCard: View {
             }
         }
         // nettop only while the network list is on screen.
-        .task(id: panelIsShown && monitor.processSort == .network) {
-            guard panelIsShown, monitor.processSort == .network else {
-                monitor.traffic.reset()
-                return
-            }
-            while !Task.isCancelled {
-                await monitor.traffic.refresh()
-                try? await Task.sleep(for: AppTrafficModel.interval)
-            }
-        }
+        .background { TrafficPolling(monitor: monitor) }
     }
 
     private var columns: ProcessColumns { ProcessColumns(detailed: detailed) }
@@ -139,6 +128,32 @@ struct ProcessColumns {
 /// list. A click sorts by that column; the sorted one is filled gold with
 /// an arrow and its current choice under the title, and a click on it
 /// opens its own choices: what the value means and which rows show.
+/// Reads the per-app network rates while the network list is on screen.
+/// Its own view, so a widget crossing the page's edge updates only this,
+/// not the list.
+private struct TrafficPolling: View {
+    let monitor: SystemMonitorModel
+    @Environment(\.panelOpenCount) private var panelOpenCount
+    @Environment(\.widgetOnScreen) private var widgetOnScreen
+
+    var body: some View {
+        let isOnScreen = widgetOnScreen?.isOnScreen ?? true
+        Color.clear
+            .task(id: [panelOpenCount, isOnScreen ? 1 : 0, monitor.processSort == .network ? 1 : 0]) {
+                guard PanelVisibility.isShown, isOnScreen, monitor.processSort == .network else {
+                    monitor.traffic.reset()
+                    return
+                }
+                // Rates from before the panel last closed are stale.
+                monitor.traffic.reset()
+                while PanelVisibility.isShown, !Task.isCancelled {
+                    await monitor.traffic.refresh()
+                    try? await Task.sleep(for: AppTrafficModel.interval)
+                }
+            }
+    }
+}
+
 private struct ColumnHeader: View {
     @Bindable var monitor: SystemMonitorModel
     @Bindable var traffic: AppTrafficModel

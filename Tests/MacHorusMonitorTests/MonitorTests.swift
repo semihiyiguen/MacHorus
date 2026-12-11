@@ -149,11 +149,32 @@ import Testing
         #expect(pattern == [true, true, false, true])
     }
 
+    @Test func pausedProcessesAreSkippedAndReadRightAfterResuming() async throws {
+        let engine = MonitorEngine()
+        let received = Received()
+        await engine.setProcessesPaused(true)
+        await engine.start(metrics: [.processes, .cpu], interval: .milliseconds(150)) { snapshot in
+            received.snapshots.append(snapshot)
+        }
+        for _ in 0..<100 where await received.count < 3 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(await received.snapshots.allSatisfy { $0.processes == nil }, "paused: no process list")
+        let before = await received.count
+        await engine.setProcessesPaused(false)
+        for _ in 0..<100 where await received.count < before + 1 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await engine.stop()
+        #expect(await received.snapshots[before].processes != nil, "first round after resuming reads it")
+    }
+
     @Test func cadenceReadsEverythingOnceBeforeThinningOut() {
         let rounds = (0..<6).map(RoundCadence.init(round:))
         #expect(rounds.map(\.readsLevels) == [false, true, true, true, true, true])
         #expect(rounds.map(\.readsSlowLevels) == [false, true, true, false, true, false])
         #expect(rounds.map(\.readsProcesses) == [true, true, true, false, true, false])
+        #expect(rounds.map(\.readsTemperatures) == [false, true, false, false, true, false])
     }
 }
 

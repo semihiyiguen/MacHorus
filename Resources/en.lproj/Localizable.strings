@@ -1557,3 +1557,36 @@
 
 /* Settings, Alerts: notifications are switched off for MacHorus in macOS. */
 "alerts.permission.denied" = "Switched off in macOS: System Settings → Notifications → MacHorus";
+
+/* Settings, menu bar: title of the refresh interval choice. */
+"menubar.interval.title" = "How often the menu bar shows new values";
+
+/* Settings, menu bar: full explanation of the refresh interval (ⓘ). */
+"menubar.interval.info" = "Each menu bar refresh costs CPU time, mostly because macOS redraws it on every display; more with several displays and on older Macs. MacHorus therefore measures on this Mac how much CPU it needs with the panel closed and estimates the other steps from that until they have run themselves. Shorter: fresher values, but more CPU and battery. Longer: more economical, but values can be that many seconds old. 1 s is not recommended. The menu bar keeps the step while the panel is open too; the panel itself shows new values every 2 s.";
+
+/* Settings, menu bar: effect of the chosen interval. 1: seconds, 2: CPU percent. */
+"menubar.interval.effect %@ %@" = "New values every %1$@ s · MacHorus in the background %2$@ %% CPU";
+
+/* Settings, menu bar: appended to the effect of the default interval. */
+"menubar.interval.recommended" = "recommended";
+
+/* Settings, menu bar: shorter interval than the default. 1: factor, 2: default seconds. */
+"menubar.interval.more %@ %@" = "%1$@× as much as at %2$@ s";
+
+/* Settings, menu bar: longer interval than the default. 1: percent saved, 2: default seconds. */
+"menubar.interval.less %@ %@" = "%1$@ %% less than at %2$@ s";
+
+/* Settings, menu bar: warning for 1 s. */
+"menubar.interval.notRecommended" = "Not recommended: costs CPU and battery all the time.";
+
+/* Settings, menu bar: the CPU value was measured on this Mac. */
+"menubar.interval.measured" = "(measured on this Mac)";
+
+/* Settings, menu bar: the CPU value is estimated (this interval has not run yet). */
+"menubar.interval.estimated" = "(estimated)";
+
+/* Menu bar caption: MacHorus' own CPU use. */
+"menubar.caption.self" = "SELF";
+
+/* Settings, menu bar value: MacHorus' own CPU use. */
+"menubar.item.self" = "MacHorus itself";

@@ -16,7 +16,7 @@ struct WidgetBoard: View {
     let model: PanelModel
     @Bindable var layouts: WidgetLayoutsModel
     @State private var boardWidth: CGFloat = 0
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     private var width: PanelWidth { model.navigation.isExpanded ? .expanded : .compact }
     private var isEditing: Bool { layouts.editing == page }
@@ -104,8 +104,10 @@ struct WidgetBoard: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: layouts.layout(page, width))
         .animation(.spring(response: 0.32, dampingFraction: 0.86), value: layouts.neededHeights)
         // The VPN widget shows only while a VPN is up: look once when the page opens.
-        .task(id: panelIsShown) {
-            if panelIsShown, layouts.layout(page, width).contains(.vpn) { await model.monitor.traffic.refresh() }
+        .task(id: panelOpenCount) {
+            if PanelVisibility.isShown, layouts.layout(page, width).contains(.vpn) {
+                await model.monitor.traffic.refresh()
+            }
         }
     }
 
@@ -147,6 +149,9 @@ struct WidgetBoard: View {
             }
         } else {
             WidgetView(kind: item.kind, size: item.size, width: width, model: model)
+                .modifier(
+                    ReportsOnScreen(kind: item.kind, layouts: layouts, tracks: PanelModel.showsProcesses(item))
+                )
                 .contentShape(Rectangle())
                 // A click shows more (its controls keep their own clicks).
                 .onTapGesture {
@@ -154,6 +159,37 @@ struct WidgetBoard: View {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { layouts.peeking = item.kind }
                 }
                 .help(!item.size.isFull ? Text("widget.tapForMore") : Text(verbatim: ""))
+        }
+    }
+}
+
+/// Tells the layouts model whether the widget is in the page's visible
+/// area. Before macOS 15 there is no cheap way to know: every widget then
+/// counts as on screen, as before.
+///
+/// Only widgets that show the process list are tracked (`tracks`): the
+/// others need not know, and every tracked widget costs work on each
+/// scrolled frame (2 % CPU for all of them while scrolling fast, 1.0.32).
+private struct ReportsOnScreen: ViewModifier {
+    let kind: WidgetKind
+    let layouts: WidgetLayoutsModel
+    let tracks: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if tracks {
+            reporting(content).environment(\.widgetOnScreen, WidgetOnScreen(kind: kind, layouts: layouts))
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder private func reporting(_ content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content
+                .onScrollVisibilityChange(threshold: 0.01) { layouts.setOnScreen(kind, $0) }
+                .onDisappear { layouts.setOnScreen(kind, false) }
+        } else {
+            content.onAppear { layouts.setOnScreen(kind, true) }
         }
     }
 }

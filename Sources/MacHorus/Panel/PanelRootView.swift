@@ -45,16 +45,17 @@ struct PanelRootView: View {
                     }
                 }
             }
-            PanelFooter(usage: model.selfUsage.usage)
+            PanelFooter(selfUsage: model.selfUsage)
         }
         .padding(16)
         .frame(width: navigation.isExpanded ? Theme.expandedPanelWidth : Theme.panelWidth)
         .tint(Theme.gold)
-        .environment(\.panelIsShown, navigation.isShown)
+        .environment(\.panelOpenCount, navigation.openCount)
         .onChange(of: navigation.tab) { model.updateMonitorDemand() }
         .onChange(of: navigation.isExpanded) { model.updateMonitorDemand() }
         .onChange(of: model.widgets.revision) { model.updateMonitorDemand() }
         .onChange(of: model.widgets.isAdding) { model.updateMonitorDemand() }
+        .onChange(of: model.widgets.peeking) { model.updateMonitorDemand() }
         // Arranging ends when the panel closes or the section changes.
         .onChange(of: navigation.tab) { model.widgets.finishEditing() }
         .onChange(of: navigation.isShown) { if !navigation.isShown { model.widgets.finishEditing() } }
@@ -175,7 +176,7 @@ private struct PanelTabBar: View {
 }
 
 private struct PanelFooter: View {
-    let usage: ResourceUsage?
+    let selfUsage: SelfUsageModel
 
     var body: some View {
         HStack {
@@ -189,9 +190,13 @@ private struct PanelFooter: View {
                     Text("panel.selfUsage.title")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text("panel.selfUsage \(SelfUsageText.cpu(usage)) \(SelfUsageText.memory(usage))")
-                        .font(.caption.weight(.medium))
-                        .monospacedDigit()
+                    // Drawn by itself: the panel is not recomputed for it.
+                    LiveText(source: selfUsage, font: LiveFont.captionMediumDigits, hugsText: true) { [selfUsage] in
+                        String(
+                            localized:
+                                "panel.selfUsage \(SelfUsageText.cpu(selfUsage.usage)) \(SelfUsageText.memory(selfUsage.usage))"
+                        )
+                    }
                 }
             }
             .padding(.horizontal, 8)
@@ -214,9 +219,11 @@ private struct PanelFooter: View {
 
 /// Formats MacHorus' own resource use for display.
 enum SelfUsageText {
-    static func cpu(_ usage: ResourceUsage?) -> String {
-        guard let cpu = usage?.cpuPercent else { return "–" }
-        return cpu.formatted(.number.precision(.fractionLength(1))) + " %"
+    static func cpu(_ usage: ResourceUsage?) -> String { cpu(percent: usage?.cpuPercent) }
+
+    static func cpu(percent: Double?) -> String {
+        guard let percent else { return "–" }
+        return percent.formatted(.number.precision(.fractionLength(1))) + " %"
     }
 
     static func memory(_ usage: ResourceUsage?) -> String {

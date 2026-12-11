@@ -48,6 +48,8 @@ enum SettingsSection: String, CaseIterable {
 @Observable
 final class PanelNavigation {
     var tab: PanelTab = .overview
+    /// Counts openings: views restart their per-opening work on it.
+    var openCount = 0
     var settingsSection = SettingsSection.features
     /// The panel is on screen. Its views stay alive while it is closed, so
     /// loops in them (`.task`) check this instead of running on.
@@ -167,12 +169,15 @@ final class PanelModel {
         self.tools = tools
         self.loginItem = loginItem
         let selfUsage = self.selfUsage
+        widgets.onScreenChanged = { [weak self] in self?.updateMonitorDemand() }
         monitor.addRoundHandler(owner: self) { [weak selfUsage] _ in selfUsage?.roundCompleted() }
     }
 
     /// The panel opened or closed (popover or preview window).
     func setVisible(_ visible: Bool) {
         isVisible = visible
+        PanelVisibility.isShown = visible
+        if visible { navigation.openCount += 1 }
         navigation.isShown = visible
         visible ? selfUsage.startUpdating() : selfUsage.stopUpdating()
         updateMonitorDemand()
@@ -192,6 +197,14 @@ final class PanelModel {
 
     /// Monitor values are sampled only while widgets that show them are on
     /// screen: the union of what the visible page's widgets need.
+    /// Widgets that show something read from the process list: the list
+    /// itself, and CPU and memory from 2×2 up ("Top users").
+    static func showsProcesses(_ item: WidgetItem) -> Bool {
+        if item.metrics.contains(.processes) { return true }
+        guard item.kind == .cpu || item.kind == .memory else { return false }
+        return item.size != .small && item.size != .medium
+    }
+
     func updateMonitorDemand() {
         var needed: Set<Metric> =
             widgetPage.map { page in
@@ -200,6 +213,17 @@ final class PanelModel {
         // The gallery shows every widget live.
         if widgets.isAdding { needed = Set(Metric.allCases) }
         monitor.setUnshown(monitor.enabledMetrics.subtracting(needed))
+        // The process list pauses while no widget that shows it is on
+        // screen; its values stay, nothing is cleared or restarted.
+        let showsProcesses =
+            widgets.isAdding
+            || (widgetPage.map { page in
+                widgets.layout(page, panelWidth).items.contains { item in
+                    Self.showsProcesses(item)
+                        && (widgets.onScreen.contains(item.kind) || widgets.peeking == item.kind)
+                }
+            } ?? false)
+        monitor.setProcessesPaused(needed.contains(.processes) && !showsProcesses)
         let watching = isVisible && !needed.isEmpty
         guard watching != isWatchingMonitor else { return }
         isWatchingMonitor = watching

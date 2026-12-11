@@ -119,8 +119,20 @@ public actor MonitorEngine {
         await running.value
     }
 
+    private var processesPaused = false
+    private var readProcessesNext = false
+
+    /// While paused, rounds skip the process list (its last values stay on
+    /// screen); the first round after resuming reads it at once.
+    public func setProcessesPaused(_ paused: Bool) {
+        if processesPaused, !paused { readProcessesNext = true }
+        processesPaused = paused
+    }
+
     func sampleRound() async -> MonitorSnapshot {
         let cadence = RoundCadence(round: round)
+        let readsProcesses = !processesPaused && (cadence.readsProcesses || readProcessesNext)
+        if readsProcesses { readProcessesNext = false }
         round &+= 1
         // The connection query takes a few ms on its own queue; the other
         // metrics are read right after it, so all values share one moment.
@@ -129,9 +141,9 @@ public actor MonitorEngine {
             date: Date(), cpu: cpu?.sample(), memory: cadence.readsLevels ? memory?.sample() : nil,
             disk: disk?.sample(), network: network?.sample(connectionTotals: connectionTotals),
             battery: cadence.readsSlowLevels ? power?.sample() : nil,
-            thermal: cadence.readsSlowLevels ? thermal?.sample() : nil,
+            thermal: cadence.readsTemperatures ? thermal?.sample() : nil,
             gpu: cadence.readsLevels ? gpu?.sample() : nil,
-            processes: cadence.readsProcesses ? processes?.sample() : nil)
+            processes: readsProcesses ? processes?.sample() : nil)
     }
 }
 
@@ -147,6 +159,11 @@ struct RoundCadence {
     /// refresh only about every 4 s): every other round, starting with the
     /// first delivered one.
     var readsSlowLevels: Bool { round == 1 || (round > 1 && round.isMultiple(of: 2)) }
+
+    /// Temperatures: every third round (6 s with the panel open; 40-odd
+    /// HID sensors, the dearest reading after the process list), starting
+    /// with the first delivered one (1.0.32, chosen by the maintainer).
+    var readsTemperatures: Bool { round > 0 && (round - 1).isMultiple(of: 3) }
 
     /// The process list is a rate too: baseline in round 0, then like the
     /// slow levels.

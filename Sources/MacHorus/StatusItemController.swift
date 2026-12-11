@@ -30,6 +30,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
     /// Esc, ⌘1–4 and ⌘, while the panel is shown (its own keys, no permission).
     private var keyMonitor: Any?
+    /// Scroll events in the panel (to give up the key status meanwhile).
+    private var scrollMonitor: Any?
+    private var rekey: DispatchWorkItem?
+    /// Set while panelScrolled gives up the key status (popoverShouldClose).
+    private var resigningForScroll = false
+    private var lastScroll: ContinuousClock.Instant?
     private var isShowingMenu = false
     /// A menu item asked for the panel; it opens once the menu has closed.
     private var pendingMenuOpen = false
@@ -51,6 +57,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         super.init()
         PanelFocus.makeKey = { [weak self] in self?.popover.contentViewController?.view.window?.makeKey() }
         PanelFocus.close = { [weak self] in self?.closePanel() }
+        PanelFocus.scrolled = { [weak self] in self?.panelScrolled(windowNumber: $0) }
         model.tools?.clipboard.shortcut.action = { [weak self] in self?.toggleClipboard() }
         configureButton()
         configurePopover()
@@ -76,12 +83,19 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             return event
         }
         mouseMoveFilter = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) {
-            event in
+            [weak self] event in
             guard let window = event.window, !window.className.hasPrefix("NSStatusBar") else { return nil }
             guard event.type == .mouseMoved else { return event }
             guard let content = window.contentView,
                 content.bounds.contains(content.convert(event.locationInWindow, from: nil))
             else { return nil }
+            // A key panel sets the pointer on every move; with a customized
+            // pointer macOS rebuilds its image each time. While the pointer
+            // moves over the panel it gives the key status up, as while
+            // scrolling (1.0.32).
+            // Every move pushes taking it back further away.
+            let number = window.windowNumber
+            MainActor.assumeIsolated { self?.panelScrolled(windowNumber: number) }
             return event
         }
     }
@@ -118,9 +132,19 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         // AppKit set the pointer on every refresh, and with a customized
         // pointer macOS rebuilds its image each time, docs/MEASUREMENTS.md);
         // it is key once on opening, so the keyboard works right away.
+        // While the page scrolls it gives the key status up (see
+        // panelScrolled): AppKit set the pointer on every frame of a scroll
+        // of a key panel, 90 ms CPU per 360 pt instead of 27 ms (1.0.32).
         let window = popover.contentViewController?.view.window
         (window as? NSPanel)?.becomesKeyOnlyIfNeeded = true
         window?.makeKey()
+        if scrollMonitor == nil {
+            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                let number = event.windowNumber
+                MainActor.assumeIsolated { self?.panelScrolled(windowNumber: number) }
+                return event
+            }
+        }
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 let key = PanelKey(
@@ -143,6 +167,24 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
     }
 
+    /// Giving up the key status for a scroll (panelScrolled) must never
+    /// close the panel: opened from the menu bar and not clicked yet, AppKit
+    /// took it for a click elsewhere and closed it on the first scroll.
+    func popoverShouldClose(_ popover: NSPopover) -> Bool {
+        if resigningForScroll { return false }
+        let type = NSApp.currentEvent?.type
+        switch type {
+        case .scrollWheel?, .mouseMoved?, .gesture?, .magnify?, .swipe?, .rotate?, .beginGesture?, .endGesture?,
+            .smartMagnify?, .pressure?:
+            return false
+        case .leftMouseDown?, .rightMouseDown?, .otherMouseDown?, .keyDown?:
+            return true
+        default:
+            // Shortly after a scroll, only a click or a key closes it.
+            return lastScroll.map { $0.duration(to: .now) > .milliseconds(600) } ?? true
+        }
+    }
+
     func popoverWillClose(_ notification: Notification) {
         closeStarted = .now
     }
@@ -154,6 +196,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        if let scrollMonitor {
+            NSEvent.removeMonitor(scrollMonitor)
+            self.scrollMonitor = nil
+        }
+        rekey?.cancel()
+        rekey = nil
         if let outsideClickMonitor {
             NSEvent.removeMonitor(outsideClickMonitor)
             self.outsideClickMonitor = nil
@@ -163,6 +211,31 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         let open = ExpandedInterface.hasSession(statusItem)
         trace.note("panel closed, session open: \(open)")
         if open { ExpandedInterface.cancelSession(statusItem) }
+    }
+
+    /// A scroll in the panel: not key while it runs, key again 0.4 s after
+    /// the last scroll event, so Esc and ⌘1–4 keep working as before.
+    /// The page scrolls or the pointer moves over the panel: the panel gives
+    /// the key status up meanwhile and takes it back 0.4 s after the last
+    /// one, so the keyboard keeps working.
+    func panelScrolled(windowNumber: Int) {
+        guard popover.isShown, let window = popover.contentViewController?.view.window,
+            windowNumber == window.windowNumber
+        else { return }
+        // A text field being edited keeps the keyboard.
+        if window.isKeyWindow, !(window.firstResponder is NSTextView) {
+            lastScroll = .now
+            resigningForScroll = true
+            window.resignKey()
+            resigningForScroll = false
+        }
+        rekey?.cancel()
+        let work = DispatchWorkItem { [weak self, weak window] in
+            guard let self, popover.isShown, let window, !window.isKeyWindow else { return }
+            window.makeKey()
+        }
+        rekey = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
     /// Esc closes (a search field with text clears first), ⌘1–4 switch the
@@ -257,9 +330,33 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         popover.animates = true
         popover.delegate = self
         let hosting = NSHostingController(rootView: PanelRootView(model: model))
-        // The popover follows the panel's size when it is expanded or reduced.
-        hosting.sizingOptions = [.preferredContentSize]
+        // The panel's size depends only on compact or expanded (the page has
+        // a fixed height): measured once per change instead of SwiftUI
+        // sizing the whole panel on every layout pass, which cost a third of
+        // each opening (1.0.32). The popover follows when it is expanded or
+        // reduced.
+        hosting.sizingOptions = []
         popover.contentViewController = hosting
+        followPanelWidth()
+    }
+
+    /// Sets the popover's size for the current width, and again whenever
+    /// the panel is expanded or reduced.
+    private func followPanelWidth() {
+        withObservationTracking {
+            _ = model.navigation.isExpanded
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followPanelWidth() }
+        }
+        updateContentSize()
+    }
+
+    private func updateContentSize() {
+        guard let hosting = popover.contentViewController as? NSHostingController<PanelRootView> else { return }
+        let width = model.navigation.isExpanded ? Theme.expandedPanelWidth : Theme.panelWidth
+        let size = hosting.sizeThatFits(in: NSSize(width: width, height: 10_000))
+        let rounded = NSSize(width: width, height: ceil(size.height))
+        if popover.contentSize != rounded { popover.contentSize = rounded }
     }
 
     /// Rebuilt for every right click, so the tool items show their state.
@@ -419,6 +516,8 @@ enum PanelFocus {
     static var makeKey: () -> Void = {}
     /// Closes the panel, e.g. after picking from the clipboard history.
     static var close: () -> Void = {}
+    /// The interaction benchmark scrolls without wheel events.
+    static var scrolled: (Int) -> Void = { _ in }
     /// While a shortcut is being recorded, it gets every key press first.
     static var recorder: ((UInt16, NSEvent.ModifierFlags) -> Bool)?
 }

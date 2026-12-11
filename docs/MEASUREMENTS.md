@@ -331,6 +331,36 @@ Live values are never animated: animated bars and numbers redraw the panel at th
 
 The panel becomes the key window only when the search field is clicked. As key window, every redraw made AppKit set the cursor again; with a customized pointer (Accessibility → Display → Pointer) macOS rebuilds the pointer image each time, which cost up to 177 ms instead of 21 ms per round while the mouse was over the panel.
 
+#### Continuous scrolling and pointer moves (1.0.32)
+
+Fast scrolling and wild pointer moves on the Monitor page once took MacHorus up to 48 %. A `sample` meanwhile (main thread ~25 % busy) showed redraws of the live values, `NSCursor set` (customized pointer), tracking areas and `NSHostingView.updateConstraints`.
+
+Bench without a visible window: a test copy with its own bundle ID, the window at (−30000, −30000), the status item hidden:
+
+```
+MacHorus -debug.panelWindow monitor -debug.offscreenPanel YES -debug.windowScroll 15
+```
+
+| Flag | Effect |
+|---|---|
+| `-debug.offscreenPanel YES` | preview window borderless and off screen, not activated, menu bar item hidden |
+| `-debug.windowScroll <s>` | after 6 s an idle and a scroll window of the same length, prints `scrollbench idle/scroll: process X % main Y %`, then quits |
+| `-debug.scrollStep <pt>` | distance per frame (16 ms), default 40 |
+| `-debug.scrollInner YES` | the inner scroll view with the most content (process list) instead of the page |
+| `-debug.mouseMoves YES` | synthetic pointer moves every 8 ms instead of scrolling |
+| `-debug.renderLayers YES` | preview image from the layers instead of `cacheDisplay` (what is really on screen) |
+
+The machine was busy (load 4–15), so binaries were always measured alternately, several rounds each.
+
+| State | Page scrolling, 40 pt/frame |
+|---|---|
+| Before | ~26 % |
+| Visibility decoupled, live values as a ready image | ~21 % |
+| Constant environment, own polling loop for the process list, hide after 1 s | 15–18 % |
+| Only process widgets report visibility | ~16 % |
+
+Scrolling the process list inside its card (20 pt/frame): ~14 %. Synthetic pointer moves: ~4.5 %. What remains is SwiftUI's own scroll work (`ScrollViewCommitMutation`, `propagate_dirty`, `NSHostingView.layout`, the Core Animation commit). Day to day: 30 h running with the menu bar at 3 s used 11 min 35 s CPU, ~0.6 % on average.
+
 ### Menu bar values
 
 Panel closed, display on:

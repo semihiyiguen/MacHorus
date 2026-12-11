@@ -1,12 +1,149 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MacHorus contributors
 
+import AppKit
+import QuartzCore
 import SwiftUI
 
 /// History line with a soft fill, drawn in one Canvas pass (no view per point).
 /// Live values are never animated: each animation would redraw the panel at
 /// display refresh rate for a fraction of every sampling interval.
 struct Sparkline: View {
+    let values: [Double]
+    var color: Color = Theme.lapis
+    var capacity: Int
+
+    var body: some View {
+        // `-debug.canvasSparkline YES`: the former Canvas drawing (comparison).
+        if SparklineStyle.usesCanvas {
+            CanvasSparkline(values: values, color: color, capacity: capacity)
+        } else {
+            LayerSparkline(values: values, color: NSColor(color), capacity: capacity)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+enum SparklineStyle {
+    static let usesCanvas = UserDefaults.standard.bool(forKey: "debug.canvasSparkline")
+}
+
+/// The same chart as shape layers: a new value replaces two paths, which
+/// the GPU composites. The Canvas version rasterized the line and its
+/// gradient fill on the CPU on every round, for every chart (1.0.32).
+private struct LayerSparkline: NSViewRepresentable {
+    let values: [Double]
+    let color: NSColor
+    let capacity: Int
+
+    func makeNSView(context: Context) -> SparklineView { SparklineView() }
+
+    func updateNSView(_ view: SparklineView, context: Context) {
+        view.update(values: values, color: color, capacity: capacity)
+    }
+}
+
+class SparklineView: NSView {
+    private let baseline = CAShapeLayer()
+    private let line = CAShapeLayer()
+    private let fill = CAGradientLayer()
+    private let fillMask = CAShapeLayer()
+    private var values: [Double] = []
+    private var color = NSColor.systemBlue
+    private var capacity = 2
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // Layer-backed (AppKit's own layer), so the layers follow the
+        // flipped view: y grows downwards, as in the Canvas version.
+        wantsLayer = true
+        guard let root = layer else { return }
+        for shape in [baseline, line, fillMask] {
+            shape.actions = Self.noAnimations
+        }
+        fill.actions = Self.noAnimations
+        baseline.lineWidth = 1
+        baseline.fillColor = nil
+        line.lineWidth = 1.5
+        line.lineJoin = .round
+        line.fillColor = nil
+        fill.mask = fillMask
+        fill.startPoint = CGPoint(x: 0.5, y: 0)
+        fill.endPoint = CGPoint(x: 0.5, y: 1)
+        root.addSublayer(baseline)
+        root.addSublayer(fill)
+        root.addSublayer(line)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    private static let noAnimations: [String: CAAction] = [
+        "path": NSNull(), "bounds": NSNull(), "position": NSNull(), "frame": NSNull(),
+        "strokeColor": NSNull(), "colors": NSNull(), "contents": NSNull(),
+    ]
+
+    func update(values: [Double], color: NSColor, capacity: Int) {
+        guard values != self.values || color != self.color || capacity != self.capacity else { return }
+        self.values = values
+        self.color = color
+        self.capacity = capacity
+        redraw()
+    }
+
+    override func layout() {
+        super.layout()
+        redraw()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        redraw()
+    }
+
+    private func redraw() {
+        let size = bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for sublayer in [baseline, line, fill, fillMask] as [CALayer] { sublayer.frame = bounds }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            baseline.strokeColor = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+            line.strokeColor = color.cgColor
+            fill.colors = [color.withAlphaComponent(0.35).cgColor, color.withAlphaComponent(0.02).cgColor]
+        }
+        let base = CGMutablePath()
+        base.move(to: CGPoint(x: 0, y: size.height - 0.5))
+        base.addLine(to: CGPoint(x: size.width, y: size.height - 0.5))
+        baseline.path = base
+        guard values.count > 1 else {
+            line.path = nil
+            fillMask.path = nil
+            CATransaction.commit()
+            return
+        }
+        let step = size.width / CGFloat(max(1, capacity - 1))
+        let offset = CGFloat(capacity - values.count) * step
+        func point(_ index: Int) -> CGPoint {
+            let value = min(1, max(0, values[index]))
+            return CGPoint(x: offset + CGFloat(index) * step, y: size.height * (1 - CGFloat(value)))
+        }
+        let path = CGMutablePath()
+        path.move(to: point(0))
+        for index in values.indices.dropFirst() { path.addLine(to: point(index)) }
+        line.path = path
+        let area = path.mutableCopy()!
+        area.addLine(to: CGPoint(x: point(values.count - 1).x, y: size.height))
+        area.addLine(to: CGPoint(x: offset, y: size.height))
+        area.closeSubpath()
+        fillMask.path = area
+        CATransaction.commit()
+    }
+}
+
+/// The former drawing, kept for comparison measurements.
+private struct CanvasSparkline: View {
     let values: [Double]
     var color: Color = Theme.lapis
     var capacity: Int

@@ -8,7 +8,10 @@ import AppKit
 /// 8 ms per panel opening for the header icon alone).
 @MainActor
 enum ImageThumbnail {
-    static let appIcon = make(NSApp.applicationIconImage, points: 34)
+    /// From the bundle's own icon file: right after a rebuild Launch
+    /// Services can hand out a generic document icon for the app.
+    static let appIcon = make(
+        Bundle.main.image(forResource: "AppIcon") ?? NSApp.applicationIconImage, points: 34)
 
     static func make(_ source: NSImage, points: CGFloat) -> NSImage {
         let pixels = Int(points * 2)

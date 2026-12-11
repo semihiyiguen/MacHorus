@@ -32,6 +32,38 @@ final class WidgetLayoutsModel {
     /// without scrolling; the board adds rows below them.
     private(set) var neededHeights: [WidgetKind: CGFloat] = [:]
 
+    /// Widgets at least partly inside the page's visible area (macOS 15+,
+    /// reported by the scroll view). The process list is read only while
+    /// a widget that shows it is on screen (1.0.32).
+    /// Read only by the small view that hands it to its widget (not by the
+    /// page): a widget crossing the edge while scrolling changed the whole
+    /// page before, up to 7 % CPU while scrolling fast (1.0.32).
+    private(set) var onScreen: Set<WidgetKind> = []
+    /// Told after `onScreen` changed (the panel's sampling demand).
+    @ObservationIgnored var onScreenChanged: (@MainActor () -> Void)?
+
+    @ObservationIgnored private var pendingHides: [WidgetKind: Task<Void, Never>] = [:]
+
+    /// Shown at once; gone only after a second out of view, so scrolling
+    /// back and forth does not start and stop the process list each time.
+    func setOnScreen(_ kind: WidgetKind, _ visible: Bool) {
+        if visible {
+            pendingHides.removeValue(forKey: kind)?.cancel()
+            guard !onScreen.contains(kind) else { return }
+            onScreen.insert(kind)
+            onScreenChanged?()
+        } else {
+            guard onScreen.contains(kind), pendingHides[kind] == nil else { return }
+            pendingHides[kind] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                pendingHides[kind] = nil
+                onScreen.remove(kind)
+                onScreenChanged?()
+            }
+        }
+    }
+
     func setNeededHeight(_ height: CGFloat, for kind: WidgetKind) {
         guard abs((neededHeights[kind] ?? 0) - height) > 1 else { return }
         neededHeights[kind] = height

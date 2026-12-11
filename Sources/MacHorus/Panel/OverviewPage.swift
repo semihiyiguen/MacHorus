@@ -17,7 +17,7 @@ struct MacCard: View {
     var alertRules = AlertRules()
     let open: (PanelTab) -> Void
     private let mac = MacIdentity.current
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     var body: some View {
         let wifi = peripherals?.wifi

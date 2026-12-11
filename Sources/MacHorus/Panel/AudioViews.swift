@@ -16,7 +16,7 @@ struct AudioBox: View {
     let devices: AudioDeviceController
     /// `-debug.audioShowsAll YES` opens the list (renders).
     @State private var showsAll = UserDefaults.standard.bool(forKey: "debug.audioShowsAll")
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     var body: some View {
         PanelCard(spacing: 10) {
@@ -103,12 +103,12 @@ struct AudioBox: View {
         .onChange(of: devices.isEnabled) { _, enabled in
             enabled ? devices.startWatching() : devices.stopWatching()
         }
-        .task(id: panelIsShown) {
+        .task(id: panelOpenCount) {
             // The popover keeps its views when it closes; stop with it.
-            while panelIsShown, !Task.isCancelled {
+            while PanelVisibility.isShown, !Task.isCancelled {
                 // One read of the audio processes serves both parts.
                 let processes = await OffMain.run { AudioProcesses.list() }
-                guard panelIsShown, !Task.isCancelled else { break }
+                guard PanelVisibility.isShown, !Task.isCancelled else { break }
                 let apps = AudioApps.group(processes, responsibility: mixer.responsibility)
                 microphones.updateUsers(apps)
                 mixer.refresh(with: apps)

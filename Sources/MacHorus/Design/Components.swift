@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MacHorus contributors
 
+import MacHorusMonitor
 import SwiftUI
 
 /// Rounded container for one group of content.
@@ -284,6 +285,20 @@ private struct PanelIsShownKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+private struct PanelOpenCountKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+/// Whether the panel is on screen, read by the loops in its views. Not
+/// observed: when the panel closes nothing in it is recomputed (a hidden
+/// redraw cost as much as opening, 1.0.32); loops end on their next turn.
+/// Views restart their work through `panelOpenCount`, which changes only
+/// when the panel opens.
+@MainActor
+enum PanelVisibility {
+    static var isShown = false
+}
+
 private struct PanelCardFillsHeightKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -292,8 +307,34 @@ private struct PanelCardIsFlatKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct WidgetOnScreenKey: EnvironmentKey {
+    static let defaultValue: WidgetOnScreen? = nil
+}
+
+/// Asks whether a widget is in the page's visible area. The value handed
+/// down never changes, so a widget crossing the edge while scrolling does
+/// not change the environment of everything inside it; only a view that
+/// reads `isOnScreen` follows (1.0.32).
+@MainActor
+struct WidgetOnScreen: Equatable {
+    let kind: WidgetKind
+    let layouts: WidgetLayoutsModel
+
+    var isOnScreen: Bool { layouts.onScreen.contains(kind) || layouts.peeking == kind }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.kind == rhs.kind && lhs.layouts === rhs.layouts
+    }
+}
+
 extension EnvironmentValues {
     /// False while the popover is closed (its views live on).
+    /// Changes each time the panel opens (never when it closes).
+    var panelOpenCount: Int {
+        get { self[PanelOpenCountKey.self] }
+        set { self[PanelOpenCountKey.self] = newValue }
+    }
+
     var panelIsShown: Bool {
         get { self[PanelIsShownKey.self] }
         set { self[PanelIsShownKey.self] = newValue }
@@ -304,9 +345,41 @@ extension EnvironmentValues {
         set { self[PanelCardFillsHeightKey.self] = newValue }
     }
 
+    /// Whether the widget is in the page's visible area (nil: not in a widget, on screen).
+    var widgetOnScreen: WidgetOnScreen? {
+        get { self[WidgetOnScreenKey.self] }
+        set { self[WidgetOnScreenKey.self] = newValue }
+    }
+
     /// Cards inside a widget frame draw no card of their own.
     var panelCardIsFlat: Bool {
         get { self[PanelCardIsFlatKey.self] }
         set { self[PanelCardIsFlatKey.self] = newValue }
+    }
+}
+
+/// A short text with ⓘ whose full explanation shows on hover (tooltip) and
+/// on a click (a small popover): ⓘ used to react to hover only.
+struct InfoTrigger<Label: View>: View {
+    let full: Text
+    @ViewBuilder let label: () -> Label
+    @State private var shown = false
+
+    var body: some View {
+        Button {
+            shown.toggle()
+        } label: {
+            label().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(full)
+        .accessibilityHint(full)
+        .popover(isPresented: $shown, arrowEdge: .bottom) {
+            full
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 280, alignment: .leading)
+                .padding(14)
+        }
     }
 }

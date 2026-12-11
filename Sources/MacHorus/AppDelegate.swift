@@ -299,10 +299,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "MacHorus Panel Preview"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
-            window.center()
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
+            // `-debug.offscreenPanel YES`: the window lies outside every
+            // screen and the menu bar item is hidden, so measurements run
+            // without anything showing on the user's screens.
+            if defaults.bool(forKey: "debug.offscreenPanel") {
+                window.styleMask = [.borderless]
+                window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
+                window.orderFrontRegardless()
+                statusItem.item.isVisible = false
+            } else {
+                window.center()
+                NSApp.activate()
+                window.makeKeyAndOrderFront(nil)
+            }
             previewWindow = window
+            let scrollSeconds = defaults.double(forKey: "debug.windowScroll")
+            if scrollSeconds > 0 {
+                Task { @MainActor in await WindowScrollBench.run(window: window, seconds: scrollSeconds) }
+            }
+            // `-debug.fixedPanelSize YES`: sized once, then like the real
+            // popover (sizingOptions []), so measurements in this window
+            // do not include SwiftUI sizing the window on every change.
+            if defaults.bool(forKey: "debug.fixedPanelSize") {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    hosting.sizingOptions = []
+                }
+            }
             if let path = defaults.string(forKey: "debug.renderPanel") {
                 // Long enough for the monitor's first rounds.
                 let delay = defaults.double(forKey: "debug.renderDelay")
@@ -433,6 +456,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         view.cacheDisplay(in: view.bounds, to: bitmap)
+        // `-debug.renderLayers YES`: the layer tree as Core Animation shows
+        // it (views that hand their layer an image, like LiveText, appear as
+        // on screen, not drawn anew).
+        if UserDefaults.standard.bool(forKey: "debug.renderLayers"), let layer = view.layer,
+            let context = NSGraphicsContext(bitmapImageRep: bitmap)
+        {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            context.cgContext.clear(CGRect(origin: .zero, size: bitmap.size))
+            // The context is in points already; the layer tree is flipped.
+            context.cgContext.translateBy(x: 0, y: bitmap.size.height)
+            context.cgContext.scaleBy(x: 1, y: -1)
+            layer.render(in: context.cgContext)
+            NSGraphicsContext.restoreGraphicsState()
+        }
         // The window's background is not part of the view: draw it below,
         // otherwise light text ends up on a transparent image.
         let output = NSBitmapImageRep(

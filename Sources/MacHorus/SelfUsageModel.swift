@@ -11,8 +11,19 @@ import Observation
 /// redraws once per round, not twice.
 @MainActor
 @Observable
-final class SelfUsageModel {
-    private(set) var usage: ResourceUsage?
+final class SelfUsageModel: LiveSource {
+    /// Read by live views only (the footer): observing it redrew the whole
+    /// panel after every refresh (1.0.32).
+    @ObservationIgnored private(set) var usage: ResourceUsage?
+    @ObservationIgnored private var publishHandlers: [ObjectIdentifier: @MainActor () -> Void] = [:]
+
+    func onPublish(owner: AnyObject, _ handler: @escaping @MainActor () -> Void) {
+        publishHandlers[ObjectIdentifier(owner)] = handler
+    }
+
+    func removePublishHandler(owner: AnyObject) {
+        publishHandlers[ObjectIdentifier(owner)] = nil
+    }
 
     @ObservationIgnored private var sampler = SelfUsageSampler()
     @ObservationIgnored private var timer: Timer?
@@ -57,5 +68,6 @@ final class SelfUsageModel {
 
     private func refresh() {
         usage = sampler.sample()
+        for handler in publishHandlers.values { handler() }
     }
 }

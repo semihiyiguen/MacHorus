@@ -19,6 +19,8 @@ final class MenuBarReadouts {
         case temperature
         case network
         case battery
+        /// MacHorus' own CPU use.
+        case selfUsage
 
         var metric: Metric {
             switch self {
@@ -28,6 +30,8 @@ final class MenuBarReadouts {
             case .temperature: .thermal
             case .network: .network
             case .battery: .power
+            // Needs rounds only; the CPU sampler is the cheapest (0.1 ms).
+            case .selfUsage: .cpu
             }
         }
     }
@@ -35,7 +39,7 @@ final class MenuBarReadouts {
     static let defaultsKey = "menuBarItems"
     static let defaultItems: [Item] = [.cpu, .memory]
 
-    @ObservationIgnored private let monitor: SystemMonitorModel
+    @ObservationIgnored let monitor: SystemMonitorModel
     @ObservationIgnored private weak var statusItem: NSStatusItem?
     @ObservationIgnored private var isOn = false
     @ObservationIgnored private let screen: ScreenAvailability
@@ -44,6 +48,14 @@ final class MenuBarReadouts {
     @ObservationIgnored private var alert = false
     /// Tools that are on (keep awake, microphones muted) show next to the eye.
     @ObservationIgnored private var indicators: [MenuBarIndicator] = []
+    /// MacHorus' own CPU use since the last refresh (the SELBST value and
+    /// the measured cost in the settings).
+    @ObservationIgnored private var selfSampler = SelfUsageSampler()
+    @ObservationIgnored private var selfCPU: Double?
+    @ObservationIgnored private var lastRefresh: ContinuousClock.Instant?
+    /// The panel state of the previous sample: a measurement counts only if
+    /// the panel stayed closed for its whole period.
+    @ObservationIgnored private var previousSample: (generation: Int, interval: Int, closed: Bool)?
 
     /// The chosen values, in the fixed order of `Item.allCases`.
     private(set) var items: [Item]
@@ -75,7 +87,7 @@ final class MenuBarReadouts {
         let raw = UserDefaults.standard.stringArray(forKey: Self.defaultsKey)
         let chosen = raw.map { Set($0.compactMap(Item.init(rawValue:))) } ?? Set(Self.defaultItems)
         items = supported.filter(chosen.contains)
-        monitor.addRoundHandler(owner: self) { [weak self] _ in self?.render() }
+        monitor.addRoundHandler(owner: self) { [weak self] _ in self?.roundCompleted() }
         screen.onChange { [weak self] _ in self?.updateDemand() }
     }
 
@@ -107,10 +119,33 @@ final class MenuBarReadouts {
         monitor.setBackground(showing ? Set(items.map(\.metric)) : [], for: self)
     }
 
+    /// The menu bar keeps its own interval while the panel is open (rounds
+    /// every 2 s): each status item refresh costs more than the round.
+    private func roundCompleted() {
+        let now = ContinuousClock.now
+        let interval = monitor.menuBarInterval
+        if monitor.hasViewers, let lastRefresh,
+            lastRefresh.duration(to: now) < .seconds(interval) - .milliseconds(300)
+        {
+            return
+        }
+        lastRefresh = now
+        let usage = selfSampler.sample()
+        selfCPU = usage?.cpuPercent
+        let closed = !monitor.hasViewers
+        if let previousSample, let cpu = usage?.cpuPercent, closed, previousSample.closed,
+            previousSample.generation == monitor.viewerGeneration, previousSample.interval == interval
+        {
+            MenuBarCost.record(cpu, seconds: interval)
+        }
+        previousSample = (monitor.viewerGeneration, interval, closed)
+        render()
+    }
+
     /// Draws only when a value's text changed.
     private func render() {
         guard let button = statusItem?.button else { return }
-        let blocks = isOn ? MenuBarBlock.blocks(for: items, monitor: monitor) : []
+        let blocks = isOn ? MenuBarBlock.blocks(for: items, monitor: monitor, selfCPU: selfCPU) : []
         if let lastDrawn, lastDrawn.blocks == blocks, lastDrawn.alert == alert, lastDrawn.indicators == indicators {
             return
         }
@@ -135,8 +170,13 @@ struct MenuBarBlock: Equatable {
     let widest: String
 
     @MainActor
-    static func blocks(for items: [MenuBarReadouts.Item], monitor: SystemMonitorModel) -> [MenuBarBlock] {
-        items.compactMap { item in
+    static func blocks(
+        for items: [MenuBarReadouts.Item], monitor: SystemMonitorModel, selfCPU: Double? = nil
+    ) -> [MenuBarBlock] {
+        // The readings, not the panel's observed copy: these change while
+        // the panel is closed too.
+        let monitor = monitor.latest
+        return items.compactMap { item in
             switch item {
             case .cpu:
                 MenuBarBlock(
@@ -164,8 +204,54 @@ struct MenuBarBlock: Equatable {
                         caption: String(localized: "menubar.caption.battery"), value: MonitorFormat.percent($0.charge),
                         widest: MonitorFormat.percent(100))
                 }
+            case .selfUsage:
+                MenuBarBlock(
+                    caption: String(localized: "menubar.caption.self"),
+                    value: SelfUsageText.cpu(percent: selfCPU),
+                    widest: "99,9 %")
             }
         }
+    }
+}
+
+/// What the menu bar values cost on this Mac, measured while the panel is
+/// closed (MacHorus' whole CPU use per interval), for the settings. Mac
+/// models and displays differ a lot (an M1 with three displays: 50 ms per
+/// refresh), so a fixed number would be wrong.
+@MainActor
+enum MenuBarCost {
+    static let defaultsKey = "menuBarMeasuredCPU"
+    /// Without a measurement yet: 30 ms per refresh.
+    static let fallbackCost = 0.030
+    private static var measured: [Int: Double] = {
+        let stored = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double] ?? [:]
+        return Dictionary(uniqueKeysWithValues: stored.compactMap { key, value in Int(key).map { ($0, value) } })
+    }()
+    private static var lastSave: ContinuousClock.Instant?
+
+    /// Average CPU percent at an interval (smoothed over about 20 refreshes).
+    static func record(_ percent: Double, seconds: Int) {
+        guard percent.isFinite, percent >= 0 else { return }
+        let previous = measured[seconds]
+        measured[seconds] = previous.map { $0 * 0.95 + percent * 0.05 } ?? percent
+        let now = ContinuousClock.now
+        if let lastSave, lastSave.duration(to: now) < .seconds(60) { return }
+        lastSave = now
+        UserDefaults.standard.set(
+            Dictionary(uniqueKeysWithValues: measured.map { (String($0.key), $0.value) }), forKey: defaultsKey)
+    }
+
+    /// The CPU percent at an interval: measured if this interval ran, else
+    /// scaled from the nearest measured one (cost per refresh), else the
+    /// fallback.
+    static func estimate(seconds: Int) -> (percent: Double, measured: Bool) {
+        if let value = measured[seconds] { return (value, true) }
+        if let nearest = measured.keys.min(by: { abs($0 - seconds) < abs($1 - seconds) }),
+            let value = measured[nearest]
+        {
+            return (value * Double(nearest) / Double(seconds), false)
+        }
+        return (fallbackCost / Double(seconds) * 100, false)
     }
 }
 
@@ -190,6 +276,31 @@ enum MenuBarFormat {
 /// and dark menu bars.
 @MainActor
 enum MenuBarImage {
+    /// The image as bitmaps for the screens' scales (usually just 2x), so
+    /// drawing it is a copy and each value change draws the text once.
+    static func rasterized(_ source: NSImage) -> NSImage {
+        let size = source.size
+        let image = NSImage(size: size)
+        let scales = Set(NSScreen.screens.map(\.backingScaleFactor))
+        for scale in (scales.isEmpty ? [2] : scales.sorted()) {
+            guard
+                let rep = NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: Int((size.width * scale).rounded(.up)),
+                    pixelsHigh: Int((size.height * scale).rounded(.up)), bitsPerSample: 8, samplesPerPixel: 4,
+                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            else { return source }
+            // The point size first, or the context works in pixels.
+            rep.size = size
+            guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return source }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            source.draw(in: NSRect(origin: .zero, size: size))
+            NSGraphicsContext.restoreGraphicsState()
+            image.addRepresentation(rep)
+        }
+        return image
+    }
+
     private static let name = String(localized: "statusItem.accessibilityLabel")
     private static let eyeImage = NSImage(systemSymbolName: "eye", accessibilityDescription: name)
     private static let alertImage = NSImage(
@@ -226,7 +337,7 @@ enum MenuBarImage {
         let symbolsWidth = symbols.isEmpty ? 0 : 3 + CGFloat(symbols.count) * (symbolWidth + 2)
         let blocksWidth = blocks.isEmpty ? 0 : spacing + widths.reduce(0, +) + spacing * CGFloat(blocks.count - 1)
         let width = eyeWidth + symbolsWidth + blocksWidth
-        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+        let drawing = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             eye?.draw(in: NSRect(x: 0, y: 4, width: eyeWidth, height: 14))
             var x = eyeWidth + 3
             for symbol in symbols {
@@ -248,6 +359,11 @@ enum MenuBarImage {
             }
             return true
         }
+        // Drawn once into bitmaps (1x and 2x): with a drawing handler, every
+        // redraw of the menu bar (macOS redraws the item's copy on each
+        // opening and closing of the panel, per display) laid out all the
+        // text again (1.0.32). The pixels are the same.
+        let image = rasterized(drawing)
         image.isTemplate = true
         // VoiceOver reads the values, not just "image".
         image.accessibilityDescription =

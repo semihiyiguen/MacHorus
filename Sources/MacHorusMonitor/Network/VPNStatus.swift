@@ -52,9 +52,13 @@ public struct VPNStatus: Equatable, Sendable {
     }
 
     /// Blocking (one `scutil` run when a tunnel is up): off the main thread.
-    public static func read() -> VPNStatus {
+    /// With `previous` for the same tunnels, its services are kept and no
+    /// `scutil` runs: the network list refreshes every 3 s, and a process
+    /// started each time cost more than the list itself (1.0.32).
+    public static func read(reusing previous: VPNStatus? = nil) -> VPNStatus {
         let tunnels = tunnelAddresses()
         guard !tunnels.isEmpty else { return VPNStatus(tunnels: [], services: []) }
+        if let previous, previous.tunnels == tunnels { return previous }
         return VPNStatus(
             tunnels: tunnels, services: connectedServices(fromList: run("/usr/sbin/scutil", ["--nc", "list"])))
     }

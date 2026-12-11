@@ -200,7 +200,7 @@ struct UpdatesCard: View {
 /// Mostly for developers, so it never takes much room.
 struct PortsCard: View {
     let model: PortsModel
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
     @State private var isOpen = false
 
     var body: some View {
@@ -256,8 +256,8 @@ struct PortsCard: View {
                 }
             }
         }
-        .task(id: panelIsShown) {
-            while panelIsShown, !Task.isCancelled {
+        .task(id: panelOpenCount) {
+            while PanelVisibility.isShown, !Task.isCancelled {
                 await model.refresh()
                 try? await Task.sleep(for: PortsModel.interval)
             }
@@ -427,7 +427,7 @@ struct NetworkCheckCard: View {
 /// External drives with an eject button; the Mac's own disk is not listed.
 struct DrivesCard: View {
     let model: DrivesModel
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     var body: some View {
         PanelCard(spacing: 8) {
@@ -485,7 +485,7 @@ struct DrivesCard: View {
 struct HardwareCard: View {
     let model: HardwareModel
     var peripherals: PeripheralsModel?
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     var body: some View {
         let devices = model.usb.filter { !$0.isHub }
@@ -528,8 +528,8 @@ struct HardwareCard: View {
         }
         // Plugging and unplugging shows within 2 s: the USB list is one
         // IORegistry walk (< 1 ms), the accessories at most every 10 s.
-        .task(id: panelIsShown) {
-            while panelIsShown, !Task.isCancelled {
+        .task(id: panelOpenCount) {
+            while PanelVisibility.isShown, !Task.isCancelled {
                 model.refresh()
                 peripherals?.refreshAccessories(maxAge: 10)
                 try? await Task.sleep(for: .seconds(2))
@@ -559,7 +559,7 @@ struct HardwareCard: View {
 /// stopped printers with their reason. Hidden when no printer is set up.
 struct PrintersCard: View {
     let model: PrintersModel
-    @Environment(\.panelIsShown) private var panelIsShown
+    @Environment(\.panelOpenCount) private var panelOpenCount
 
     var body: some View {
         Group {
@@ -631,19 +631,20 @@ struct PrintersCard: View {
     }
 }
 
-/// A short note with the whole explanation behind ⓘ (tooltip and VoiceOver).
+/// A short note with the whole explanation behind ⓘ (tooltip, click, VoiceOver).
 struct InfoNote: View {
     let short: LocalizedStringKey
     let full: LocalizedStringKey
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "lock.shield").font(.caption2)
-            Text(short).font(.caption2)
-            Image(systemName: "info.circle").font(.caption2)
+        InfoTrigger(full: Text(full)) {
+            HStack(spacing: 4) {
+                Image(systemName: "lock.shield").font(.caption2)
+                Text(short).font(.caption2)
+                Image(systemName: "info.circle").font(.caption2)
+            }
+            .foregroundStyle(.secondary)
         }
-        .foregroundStyle(.secondary)
-        .help(Text(full))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(full))
     }

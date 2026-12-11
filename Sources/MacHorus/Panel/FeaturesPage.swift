@@ -84,18 +84,19 @@ private struct FeatureRowView: View {
                             .help(Text("features.locked"))
                     }
                 }
-                HStack(spacing: 4) {
-                    // Never cut off ("Jede App einzeln r…"): a second line if needed.
-                    Text(PanelTexts.featureShort(row.id))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "info.circle")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                InfoTrigger(full: Text(PanelTexts.featureSummary(row.id))) {
+                    HStack(spacing: 4) {
+                        // Never cut off ("Jede App einzeln r…"): a second line if needed.
+                        Text(PanelTexts.featureShort(row.id))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "info.circle")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
                 }
-                .help(Text(PanelTexts.featureSummary(row.id)))
                 ForEach(row.permissions, id: \.self) { permission in
                     StatusChip(
                         text: PanelTexts.name(permission), symbol: PanelTexts.symbol(permission), tone: .attention)
@@ -155,11 +156,12 @@ private struct ClipboardOptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("settings.clipboard.limitShort").font(.caption).foregroundStyle(.secondary)
-                Image(systemName: "info.circle").font(.caption2).foregroundStyle(.tertiary)
+            InfoTrigger(full: Text("settings.clipboard.limit")) {
+                HStack(spacing: 4) {
+                    Text("settings.clipboard.limitShort").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "info.circle").font(.caption2).foregroundStyle(.tertiary)
+                }
             }
-            .help(Text("settings.clipboard.limit"))
             HStack(spacing: 6) {
                 ForEach(ClipboardController.limits, id: \.self) { limit in
                     let selected = limit == controller.limit
@@ -190,15 +192,18 @@ private struct MenuBarOptions: View {
     private static let labels: [(MenuBarReadouts.Item, LocalizedStringKey)] = [
         (.cpu, "menubar.item.cpu"), (.memory, "menubar.item.memory"), (.gpu, "menubar.item.gpu"),
         (.temperature, "menubar.item.temperature"), (.network, "menubar.item.network"),
-        (.battery, "menubar.item.battery"),
+        (.battery, "menubar.item.battery"), (.selfUsage, "menubar.item.self"),
     ]
 
     var body: some View {
-        // Three equal columns when they fit with the longest label at full
-        // size ("Temperatur"), else two: six chips never leave one alone.
-        ViewThatFits(in: .horizontal) {
-            grid(columns: 3)
-            grid(columns: 2)
+        VStack(alignment: .leading, spacing: 10) {
+            // Three equal columns when they fit with the longest label at full
+            // size ("Temperatur"), else two.
+            ViewThatFits(in: .horizontal) {
+                grid(columns: 3)
+                grid(columns: 2)
+            }
+            MenuBarIntervalPicker(monitor: readouts.monitor)
         }
         .padding(.leading, 38)
     }
@@ -239,6 +244,65 @@ private struct MenuBarOptions: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(shown ? .isSelected : [])
+    }
+}
+
+/// How often the menu bar values refresh while the panel is closed, with
+/// what the choice costs (estimated from the measured cost per refresh).
+private struct MenuBarIntervalPicker: View {
+    let monitor: SystemMonitorModel
+
+    var body: some View {
+        let chosen = monitor.menuBarInterval
+        VStack(alignment: .leading, spacing: 6) {
+            InfoTrigger(full: Text("menubar.interval.info")) {
+                HStack(spacing: 4) {
+                    Text("menubar.interval.title").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "info.circle").font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(SystemMonitorModel.menuBarIntervals, id: \.self) { seconds in
+                    let selected = seconds == chosen
+                    Button {
+                        monitor.setMenuBarInterval(seconds)
+                    } label: {
+                        Text(verbatim: "\(seconds) s")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selected ? Theme.goldText : .secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(selected ? Theme.gold.opacity(0.18) : .primary.opacity(0.05)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            Text(Self.effect(chosen))
+                .font(.caption2)
+                .foregroundStyle(chosen == 1 ? Theme.attention : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// "New values every 3 s · 1.8 % CPU (measured on this Mac)", compared
+    /// with the default.
+    static func effect(_ seconds: Int) -> String {
+        let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
+        let (cpu, measured) = MenuBarCost.estimate(seconds: seconds)
+        var text = String(localized: "menubar.interval.effect \(String(seconds)) \(cpu.formatted(format))")
+        text += " " + String(localized: measured ? "menubar.interval.measured" : "menubar.interval.estimated")
+        let standard = SystemMonitorModel.defaultMenuBarInterval
+        if seconds == standard { return text + " · " + String(localized: "menubar.interval.recommended") }
+        let ratio = cpu / MenuBarCost.estimate(seconds: standard).percent
+        let comparison =
+            ratio > 1
+            ? String(localized: "menubar.interval.more \(ratio.formatted(format)) \(String(standard))")
+            : String(
+                localized: "menubar.interval.less \(String(Int(((1 - ratio) * 100).rounded()))) \(String(standard))")
+        let warning = seconds == 1 ? " " + String(localized: "menubar.interval.notRecommended") : ""
+        return text + " · " + comparison + "." + warning
     }
 }
 
